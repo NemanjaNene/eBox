@@ -19,7 +19,6 @@ body { background: var(--ground); }
 aside { background: #123d39; border-color: #123d39; color: #f1faf5; padding: 21px 13px 16px; scrollbar-color: #37675f transparent; }
 aside .brand { margin: 0 0 25px; color: #f7fcf9; }
 .brand { color: #123d39; gap: 9px; letter-spacing: -.055em; font-size: 1.61rem; }
-.brand-icon { background: #bbebcb; border-radius: 10px; color: #123d39; font-size: 1.42rem; font-weight: 870; width: 35px; height: 35px; }
 aside .nav-button { color: #e3f1eb; min-height: 35px; padding: 8px 9px; font-weight: 570; font-size: .86rem; }
 aside .nav-button:hover { background: #28564d; }
 aside .nav-button[aria-current="page"] { color: #fff; background: #28675a; font-weight: 730; }

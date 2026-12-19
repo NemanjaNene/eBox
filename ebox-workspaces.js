@@ -20,9 +20,8 @@ function workspaceRelationship(company) {
   if (role === 'accounting') return company.status === 'Aktivan' ? 'Klijent biroa' : company.status;
   return company.email === activeSession?.email ? 'Tvoja radnja' : 'Ovlašćeni pristup';
 }
-function workspaceOptions(query = '') {
-  const eligible = Object.keys(clients).filter(key => authorizedWorkspace(key,role,activeSession?.email));
-  const hits = eligible.filter(key => matches(clients[key].name + ' ' + clients[key].email,query));
+function workspaceOptions() {
+  const hits = Object.keys(clients).filter(key => authorizedWorkspace(key,role,activeSession?.email));
   hits.sort((first,second) => {
     const selected = Number(second === workspace)-Number(first === workspace);
     if (selected) return selected;
@@ -44,17 +43,12 @@ function workspaceOptions(query = '') {
 function workspaceSwitcher() {
   const company = client();
   const label = company?.name || 'Izaberi radnju';
-  const labelPrefix = role === 'accounting' && !company ? 'Klijenti biroa' : 'Aktivna radnja';
   return '<details class="workspace-switch"><summary aria-label="Izaberi radnju' + (company ? ' · ' + esc(company.name) : '') + '">' +
     '<span class="workspace-switch-avatar" aria-hidden="true">' + (company ? esc(company.initial) : icon('users')) + '</span>' +
-    '<span class="workspace-switch-value"><small>' + labelPrefix + '</small><strong>' + esc(label) + '</strong></span>' +
+    '<span class="workspace-switch-value"><small>Aktivna radnja</small><strong>' + esc(label) + '</strong></span>' +
     '<span class="workspace-switch-chevron">' + icon('chevron') + '</span></summary>' +
-    '<div class="workspace-switch-panel"><div class="workspace-switch-heading"><strong>' + (role === 'accounting' ? 'Radnje klijenata' : 'Radnje kojima imaš pristup') +
-    '</strong></div>' + (role === 'accounting' ? '<label class="workspace-switch-search">'+icon('search')+
-      '<input id="workspace-switch-query" type="search" placeholder="Pretraži radnje po nazivu ili mejlu" aria-label="Pretraži radnje" maxlength="120"></label>' : '') +
-    '<div id="workspace-switch-options">' + workspaceOptions() + '</div>' +
-    (role === 'accounting' ? '<div class="workspace-switch-footer">' + ebPage('Portfolio klijenata','clients') + '</div>' : '') +
-    '</div></details>';
+    '<div class="workspace-switch-panel"><div class="workspace-switch-heading"><strong>Radnje kojima imaš pristup</strong></div>' +
+    workspaceOptions() + '</div></details>';
 }
 function switchWorkspace(key, nextPage = 'overview') {
   if (!authorizedWorkspace(key,role,activeSession?.email)) return false;
