@@ -169,7 +169,7 @@ h1{color:#172d23;font-size:clamp(1.9rem,3.3vw,2.65rem)}h2{color:inherit}
 }
 </style>
 <link rel="stylesheet" href="./ebox.css">
-<link rel="stylesheet" href="./workspace.css?v=ebox-brand">
+<link rel="stylesheet" href="./workspace.css?v=demo-qr">
 </head>
 <body>
 <div id="app" class="app"></div>
@@ -177,7 +177,7 @@ h1{color:#172d23;font-size:clamp(1.9rem,3.3vw,2.65rem)}h2{color:inherit}
 <div id="toast" class="toast" role="status"></div>
 <script src="./ebox-domain.js"></script>
 <script src="./qr.js"></script>
-<script src="./ebox.js"></script>
+<script src="./ebox.js?v=demo-qr"></script>
 <script src="./ebox-calendar.js"></script>
 <script src="./ebox-connections.js"></script>
 <script src="./ebox-workspaces.js?v=ebox-brand"></script>
@@ -431,10 +431,14 @@ function paymentStatus(t){
  return t.status==='Završeno'?'Bez potvrde':'Za uplatu';
 }
 function payments(){
- const list=db.tasks.filter(t=>t.amount>0&&t.status!=='Otkazano').sort(byDate);
+ const tax=ebDemoTaxTask();
+ const list=db.tasks.filter(t=>t!==tax&&t.amount>0&&t.status!=='Otkazano').sort(byDate);
  const due=list.filter(t=>paymentStatus(t)==='Za uplatu').reduce((sum,t)=>sum+t.amount,0);
- return heading('Nalozi za plaćanje','Nalozi, dokazi o uplati i status pregleda.',ebBtn('Pripremi IPS QR kod','ips-form','','primary'))+
-  '<section class="card"><div class="card-head"><h2>Za uplatu</h2><strong>'+currency(due)+'</strong></div>'+
+ const header=heading('Nalozi za plaćanje','Nalozi, dokazi o uplati i status pregleda.',ebBtn('Pripremi IPS QR kod','ips-form','','primary'));
+ const taxPanel=tax?ebDemoTaxPanel(tax):'';
+ if(tax&&!list.length) return header+taxPanel;
+ return header+taxPanel+
+  '<section class="card"><div class="card-head"><h2>'+(tax?'Ostali nalozi':'Za uplatu')+'</h2><strong>'+currency(due)+'</strong></div>'+
   (list.length?'<div class="table-wrap"><table><thead><tr><th>Obaveza</th><th>Rok</th><th>Iznos</th><th>Status</th><th>Radnje</th></tr></thead><tbody>'+list.map(t=>'<tr><td><strong>'+esc(t.title)+'</strong></td><td>'+formatDate(t.date)+'</td><td>'+currency(t.amount)+'</td><td>'+tag(paymentStatus(t))+'</td><td>'+buttons('Otvori','task',{style:'small',data:dataId(t.id)})+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">Nema naloga za uplatu.</p>')+'</section>';
 }
 function searchAll(query){
@@ -697,7 +701,7 @@ function taskDetails(id,occurrenceDate=''){
 }
 function paymentPreview(id){
  const t=db.tasks.find(item=>item.id===id);
- show('Pripremi uplatu','<p>Proveri iznos, rok i podatke iz rešenja pre nego što potvrdiš nalog u banci.</p><dl><dt>Obaveza</dt><dd>'+esc(t.title)+'</dd><dt>Iznos za primer</dt><dd>'+currency(t.amount)+'</dd><dt>Rok</dt><dd>'+formatDate(t.date)+'</dd><dt>Račun primaoca</dt><dd>Iz važećeg rešenja</dd><dt>Poziv na broj</dt><dd>Iz važećeg rešenja</dd></dl><div class="related"><p class="secondary">Demonstracija toka. Nalog i novac se ne šalju banci.</p><div class="form-actions">'+ebBtn('Pripremi IPS QR kod','ips-form',id)+(serviceRestricted()?'':buttons('Simuliraj potvrdu banke','simulate-payment',{style:'primary',data:dataId(id)}))+buttons('Nazad na obavezu','task',{data:dataId(id)})+'</div></div>');
+ show('Pripremi uplatu','<p>Proveri iznos, rok i podatke iz rešenja pre nego što potvrdiš nalog u banci.</p><dl><dt>Obaveza</dt><dd>'+esc(t.title)+'</dd><dt>Iznos za primer</dt><dd>'+currency(t.amount)+'</dd><dt>Rok</dt><dd>'+formatDate(t.date)+'</dd><dt>Račun primaoca</dt><dd>Iz važećeg rešenja</dd><dt>Poziv na broj</dt><dd>Iz važećeg rešenja</dd></dl><div class="related"><p class="secondary">Demonstracija toka. Nalog i novac se ne šalju banci.</p><div class="form-actions">'+(ebDemoTaxTask()?.id===id?ebBtn('Prikaži QR po obavezama','tax-payments'):ebBtn('Pripremi IPS QR kod','ips-form',id))+(serviceRestricted()?'':buttons('Simuliraj potvrdu banke','simulate-payment',{style:'primary',data:dataId(id)}))+buttons('Nazad na obavezu','task',{data:dataId(id)})+'</div></div>');
 }
 function submitButton(title){
  return '<button class="button primary" type="submit">'+title+'</button>';

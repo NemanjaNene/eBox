@@ -120,7 +120,8 @@ function ebOverview() {
     '<section class="overview-hero"><div class="overview-hero-copy"><h2>Tvoje poslovanje.<br><span>U jasnim brojkama.</span></h2>' +
     '<p>Računi, uplate i obaveze firme ' + esc(client().name) + ' na jednom mestu.</p>' +
     '<div class="overview-hero-actions"><button type="button" class="button" data-page="bank">' + icon('wallet') +
-    'Banka i izvodi</button>' + buttons('Pripremi uplatu','eb-ips-form',{glyph:'plus',data:dataId('')}) + '</div></div>' +
+    'Banka i izvodi</button>' + (ebDemoTaxTask() ? ebPage('Nalozi za plaćanje','payments') :
+      buttons('Pripremi uplatu','eb-ips-form',{glyph:'plus',data:dataId('')})) + '</div></div>' +
     '<div class="overview-hero-amount"><span>Ukupan promet po računu</span><strong>' + esc(currency(ebRule.total(range))) +
     '</strong><small>' + ebDate(start) + ' – ' + ebDate(end) + ' · Bankarski prilivi</small></div></section>' +
     '<section class="overview-receivables"><h2>Pregled naplate faktura</h2><div class="overview-stats">' + balanceCards + '</div></section>' +
@@ -145,7 +146,7 @@ function ebOverview() {
 function ebPriorityTask(task) {
   const label = isLate(task) ? 'Rok je prošao' : 'Sledeća obaveza';
   const action = task.amount && task.status === 'Otvoreno' && role !== 'accounting'
-    ? ebBtn('Pripremi uplatu','ips-form',task.id)
+    ? (ebDemoTaxTask()?.id === task.id ? ebPage('Prikaži QR za uplatu','payments') : ebBtn('Pripremi uplatu','ips-form',task.id))
     : ebBtn('Otvori obavezu','event-open',task.id);
   return '<article class="overview-next"><span class="overview-stat-icon">' + icon('calendar') + '</span>' +
     '<div><small>' + label + ' · ' + ebDate(task.date) + '</small><h3>' + esc(task.title) + '</h3>' +
@@ -722,6 +723,42 @@ function ebCalendarExport() {
   }
   downloadBlob(lines.map(fold).join('\r\n') + '\r\n','text/calendar;charset=utf-8','ebox-kalendar.ics');
 }
+const ebDemoTaxPayments = [
+  { id:'porez', label:'Paušalni porez', glyph:'doc', amount:11500 },
+  { id:'pio', label:'Penzijsko i invalidsko osiguranje (PIO)', glyph:'wallet', amount:17250 },
+  { id:'zdravstveno', label:'Zdravstveno osiguranje', glyph:'doc', amount:5500 },
+  { id:'nezaposlenost', label:'Osiguranje za slučaj nezaposlenosti', glyph:'doc', amount:500 }
+];
+function ebDemoTaxTask() {
+  if (role !== 'owner' || workspace !== 'sever') return;
+  const task = db?.tasks.find(item => item.id === 'tax');
+  if (task && task.status !== 'Otkazano' && task.amount === ebRule.total(ebDemoTaxPayments)) return task;
+}
+function ebDemoTaxPanel(task) {
+  const status = paymentStatus(task);
+  const rows = ebDemoTaxPayments.map(payment => '<li><span class="overview-stat-icon is-rose">' + icon(payment.glyph) +
+    '</span><strong>' + esc(payment.label) + '</strong><span class="demo-tax-amount">' + esc(currency(payment.amount)) + '</span>' +
+    (status === 'Za uplatu' ? ebBtn('Prikaži QR','tax-qr',payment.id,'small primary') : '') + '</li>').join('');
+  return '<section class="card demo-tax-card" aria-labelledby="demo-tax-heading"><div class="demo-tax-header"><div>' +
+    '<h2 id="demo-tax-heading">Porez i doprinosi</h2><p class="secondary">Rok za uplatu ' + formatDate(task.date) +
+    '</p></div><div class="demo-tax-total"><span>Ukupno</span><strong>' + esc(currency(task.amount)) + '</strong></div></div>' +
+    '<div class="demo-tax-notice"><strong>Demo podaci</strong><span>QR kodovi služe za prikaz i ne mogu da pokrenu uplatu.</span></div>' +
+    '<ul class="demo-tax-list">' + rows + '</ul><div class="demo-tax-footer">' +
+    (status === 'Za uplatu' ? '<p class="secondary">U banci se koristi opcija IPS Skeniraj. Na istom telefonu možeš učitati sačuvani QR iz galerije ako banka to podržava.</p>' : tag(status)) +
+    buttons('Detalji obaveze','task',{style:'small',data:dataId(task.id)}) + '</div></section>';
+}
+function ebDemoTaxQr(id) {
+  const task = ebDemoTaxTask();
+  const payment = ebDemoTaxPayments.find(item => item.id === id);
+  if (!task || !payment || paymentStatus(task) !== 'Za uplatu') return;
+  const image = ebQrDataUrl('eBox DEMO | ' + payment.label + ' | ' + payment.amount + ' RSD');
+  show(esc(payment.label), '<div class="demo-tax-notice"><strong>Primer IPS QR koda</strong><span>Probni QR za prikaz. Uplata nije moguća.</span></div>' +
+    '<div class="demo-tax-qr-layout"><img class="eb-qr" src="' + image + '" alt="Demo QR kod za ' + esc(payment.label) + '">' +
+    '<div>' + ebDetails([['Radnja',esc(client().name)],['Iznos',esc(currency(payment.amount))],['Rok',formatDate(task.date)],
+      ['Račun primaoca','Prema poreskom rešenju'],['Poziv na broj','Prema poreskom rešenju']]) +
+    '<div class="form-actions"><a class="button primary" download="ebox-demo-' + payment.id + '.png" href="' + image +
+    '">' + icon('download') + 'Preuzmi QR</a></div></div></div>');
+}
 function ebIpsForm(id) {
   const task = db.tasks.find(t => t.id === id);
   show('Pripremi IPS QR nalog', ebForm('ips', '<p class="secondary">Prepiši tačne podatke sa uplatnice. Generisanje QR koda ne šalje novac.</p>' +
@@ -733,8 +770,7 @@ function ebIpsForm(id) {
     ebField('Poziv na broj', 'reference', 'maxlength="20"') +
     ebField('Svrha plaćanja', 'purpose', 'maxlength="35" ' + ebValue(task?.title?.slice(0,35))), 'Generiši QR kod', id));
 }
-function ebIpsShow(form) {
-  const payload = ebRule.transferPayload(form);
+function ebQrDataUrl(payload) {
   const qr = new EBoxQRCode(-1, 0);
   qr.addData(String.fromCharCode(...new TextEncoder().encode(payload)));
   qr.make();
@@ -751,11 +787,15 @@ function ebIpsShow(form) {
       if (qr.isDark(y, x)) context.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
     }
   }
-  show('IPS QR nalog', '<img class="eb-qr" src="' + canvas.toDataURL() + '" alt="IPS QR kod naloga">' +
+  return canvas.toDataURL();
+}
+function ebIpsShow(form) {
+  const image = ebQrDataUrl(ebRule.transferPayload(form));
+  show('IPS QR nalog', '<img class="eb-qr" src="' + image + '" alt="IPS QR kod naloga">' +
     ebDetails([['Primalac',esc(form.recipient)],['Račun',esc(ebRule.account(form.account))],['Iznos',currency(Number(form.amount))],
       ['Poziv na broj',esc(form.reference || '—')]]) +
     '<p class="secondary">Skeniraj u aplikaciji banke i proveri podatke pre potvrde.</p>' +
-    '<div class="form-actions"><a class="button" download="ebox-ips-qr.png" href="' + canvas.toDataURL() + '">Preuzmi PNG</a></div>');
+    '<div class="form-actions"><a class="button" download="ebox-ips-qr.png" href="' + image + '">Preuzmi PNG</a></div>');
 }
 function ebPdf(title, groups, name) {
   const canvas = document.createElement('canvas');
@@ -1033,6 +1073,13 @@ function ebClick(button) {
           ebConnectionForm(id);
         }
         break;
+      case 'tax-payments':
+        if (ebDemoTaxTask()) {
+          if (dialog.open) dialog.close();
+          go('payments');
+        }
+        break;
+      case 'tax-qr': ebDemoTaxQr(id); break;
       case 'ips-form': ebIpsForm(id); break;
       case 'chat-download': {
         const file = db.messages.find(m => m.id === id)?.file;

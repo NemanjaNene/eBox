@@ -761,3 +761,48 @@ dialog::backdrop { background: #351b2a69; }
 .activity-controls .ebox-select-control { font-size: .81rem; min-width: 109px; }
 .filter .ebox-select-control,.eb-inline .ebox-select-control,.eb-filters .ebox-select-control { min-width: 104px; max-width: 100%; }
 .ebox-select-control,.ebox-select-menu { -webkit-tap-highlight-color: transparent; }
+
+.demo-tax-card { display: grid; gap: 14px; margin-bottom: 16px; }
+.demo-tax-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 20px; }
+.demo-tax-header h2, .demo-tax-header p, .demo-tax-footer p { margin: 0; }
+.demo-tax-total { display: grid; justify-items: end; }
+.demo-tax-total span { color: var(--muted); font-size: .84rem; }
+.demo-tax-total strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.demo-tax-notice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 9px 12px;
+  border: 1px solid #dcb8ca;
+  border-radius: 10px;
+  background: #f5e3ed;
+  color: #593149;
+  font-size: .89rem;
+}
+.demo-tax-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.demo-tax-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.demo-tax-amount { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+.demo-tax-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.demo-tax-footer p { flex: 1 1 18rem; }
+.demo-tax-qr-layout {
+  display: grid;
+  grid-template-columns: minmax(136px, .75fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 20px;
+  margin-top: 14px;
+}
+.demo-tax-qr-layout .eb-qr { max-width: 206px; border-radius: 10px; }
+@media (max-width: 540px) {
+  .demo-tax-list li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .demo-tax-list li .button { grid-column: 2 / -1; justify-self: start; }
+  .demo-tax-qr-layout { grid-template-columns: minmax(0, 1fr); }
+  .demo-tax-qr-layout .eb-qr { max-width: 165px; }
+}
