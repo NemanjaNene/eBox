@@ -116,7 +116,7 @@ function ebOverview() {
     '</h1><p>' + (role === 'accounting' ? 'Promet, naplata i rokovi klijenta.' : 'Koliko je naplaćeno, šta čeka uplatu i koji rok sledeći dospeva.') + '</p>' +
     '<div class="overview-toolbar">' + primary('Nova faktura','eb-invoice-new') +
     buttons('Paušalni pregled','eb-overview-limits',{glyph:'gauge'}) + '</div></div>' + ebPeriod(start, end) + '</section>' +
-    ebOverviewLimits([...db.invoices.filter(ebRule.isFinal), ...e.turnoverAdjustments], end) +
+    ebOverviewLimits([...db.invoices.filter(ebRule.isFinal), ...e.turnoverAdjustments], end, today) +
     '<section class="overview-hero"><div class="overview-hero-copy"><h2>Tvoje poslovanje.<br><span>U jasnim brojkama.</span></h2>' +
     '<p>Računi, uplate i obaveze firme ' + esc(client().name) + ' na jednom mestu.</p>' +
     '<div class="overview-hero-actions"><button type="button" class="button" data-page="bank">' + icon('wallet') +
@@ -184,14 +184,15 @@ function ebMonthlyChart(entries, end) {
 }
 const ebBusinessDate = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Belgrade', year:'numeric', month:'2-digit', day:'2-digit' });
 const ebBusinessDay = () => ebBusinessDate.format(new Date());
-function ebOverviewLimits(entries, end) {
-  const [ytd, rolling] = ebRule.windowStarts(end);
+function ebOverviewLimits(entries, selectedEnd, today) {
+  const [ytd] = ebRule.windowStarts(selectedEnd);
+  const [, rolling] = ebRule.windowStarts(today);
   const numbers = new Intl.NumberFormat('sr-Latn-RS', {maximumFractionDigits:1});
   const definitions = [
-    { since:ytd, limit:6000000, title:'Paušalni pregled', period:'Kalendarska godina', glyph:'calendar', color:'rose' },
-    { since:rolling, limit:8000000, title:'Godišnji pregled za PDV', period:'Poslednjih 12 meseci', glyph:'gauge', color:'violet' }
+    { since:ytd, end:selectedEnd, limit:6000000, title:'Paušalni pregled', period:'Kalendarska godina', glyph:'calendar', color:'rose' },
+    { since:rolling, end:today, limit:8000000, title:'Godišnji pregled za PDV', period:'Poslednjih 12 meseci', glyph:'gauge', color:'violet' }
   ];
-  const cards = definitions.map(({ since, limit, title, period, glyph, color }) => {
+  const cards = definitions.map(({ since, end, limit, title, period, glyph, color }) => {
     const turnover = ebRule.total(entries.filter(row => ebRange(row, since, end)));
     const used = Math.max(0,Math.min(turnover, limit));
     const percent = numbers.format(turnover / limit * 100) + '%';
