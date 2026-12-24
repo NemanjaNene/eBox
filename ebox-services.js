@@ -43,8 +43,7 @@ function serviceRequestFor(data, pauseId) {
 
 function servicePauseDetails(change) {
   const details = [serviceReasons[change.reason], ebDate(change.at.slice(0,10))].filter(Boolean);
-  return '<p class="secondary">' + esc(details.join(' · ')) + '</p>' +
-    (change.note ? '<p class="service-note">' + esc(change.note) + '</p>' : '');
+  return '<p class="secondary">' + esc(details.join(' · ')) + '</p>';
 }
 
 function renderServiceLock() {
@@ -63,7 +62,8 @@ function renderServiceLock() {
       '<div>' + submitButton('Pošalji zahtev za aktivaciju') + '</div></form>';
   app.innerHTML = '<main id="main" class="service-lock"><section class="service-lock-panel" aria-labelledby="service-lock-title">' +
     brand() + '<h1 id="service-lock-title" tabindex="-1">Usluge knjigovođe su pauzirane</h1>' +
-    '<div class="service-lock-note">' + servicePauseDetails(pause) + '</div>' + response + '</section></main>';
+    '<div class="service-lock-note">' + servicePauseDetails(pause) +
+    (pause.note ? '<p class="service-note">' + esc(pause.note) + '</p>' : '') + '</div>' + response + '</section></main>';
 }
 
 async function serviceSendRequest(form, button) {
@@ -154,6 +154,6 @@ function serviceNotices() {
     return {id:'service:'+change.id,at:change.at,date:change.at.slice(0,10),
       kind:change.paused ? 'warning' : 'notice',priority:change.paused ? 'urgent' : 'normal',source:'accounting',
       title:change.paused ? 'Usluge knjigovođe su pauzirane' : 'Usluge knjigovođe su ponovo aktivne',
-      detail:change.paused ? [reason,change.note].filter(Boolean).join(' · ') : 'Ponovo imaš pristup portalu.'};
+      detail:change.paused ? [reason,role === 'owner' ? change.note : ''].filter(Boolean).join(' · ') : 'Ponovo imaš pristup portalu.'};
   });
 }
