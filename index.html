@@ -169,7 +169,7 @@ h1{color:#172d23;font-size:clamp(1.9rem,3.3vw,2.65rem)}h2{color:inherit}
 }
 </style>
 <link rel="stylesheet" href="./ebox.css">
-<link rel="stylesheet" href="./workspace.css?v=plavo-siva-kontrast">
+<link rel="stylesheet" href="./workspace.css?v=service-lock">
 </head>
 <body>
 <div id="app" class="app"></div>
@@ -181,7 +181,7 @@ h1{color:#172d23;font-size:clamp(1.9rem,3.3vw,2.65rem)}h2{color:inherit}
 <script src="./ebox-calendar.js"></script>
 <script src="./ebox-connections.js"></script>
 <script src="./ebox-workspaces.js?v=pretraga-pib"></script>
-<script src="./ebox-services.js"></script>
+<script src="./ebox-services.js?v=service-lock"></script>
 <script src="./ebox-select.js"></script>
 <script>
 const iconPaths = {
@@ -350,6 +350,7 @@ const buttons = (label,action,{style='',data='',glyph=''}={}) =>
 const dataId = id => 'data-id="'+esc(id)+'"';
 const primary = (label,action) => buttons(label,action,{style:'primary',glyph:'plus'});
 function go(target,task=''){
+ if(serviceRestricted()&&target!=='overview') return;
  if(target==='calendar-preview'&&role!=='accounting') return;
  if((Object.hasOwn(officePages,target)&&role!=='accounting')||(Object.hasOwn(pages,target)&&!db)) return;
  if(Object.hasOwn(officePages,target)){workspace=null;db=null;activeSession.workspace=null;savedWorkspaceSession();}
@@ -392,15 +393,17 @@ function options(value=''){
  return '<option value="">Bez vezane obaveze</option>'+db.tasks.map(t=>'<option value="'+esc(t.id)+'" '+(value===t.id?'selected':'')+'>'+esc(t.title)+'</option>').join('');
 }
 function messages(){
- db.messages.filter(m=>m.role!==role&&(!scope||m.task===scope)).forEach(m=>m.read=true);
- save();
+ const unread=db.messages.filter(m=>!m.read&&m.role!==role&&(!scope||m.task===scope));
+ if(unread.length){
+  unread.forEach(m=>m.read=true);
+  save();
+ }
  const related=db.tasks.find(t=>t.id===scope);
  const list=db.messages.filter(m=>!scope||m.task===scope);
  return heading('Poruke','Razgovor možeš da vežeš za konkretnu obavezu.')+
   '<section class="card"><div class="card-head"><h2>'+(related?esc(related.title):'Sve poruke')+'</h2></div><div class="filter thread-filter"><label for="thread-filter">Prikaži</label><select id="thread-filter"><option value="">Sve poruke</option>'+db.tasks.map(t=>'<option value="'+esc(t.id)+'" '+(scope===t.id?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select></div>'+
-  '<div class="thread">'+(list.length?list.map(m=>'<div class="message '+(m.role===role?'mine':'')+'"><small>'+esc(person(m.role).name)+' · '+esc(m.date)+(m.task&&!scope?' · '+esc(db.tasks.find(t=>t.id===m.task)?.title):'')+'</small><div class="bubble">'+esc(m.text)+(m.file?'<div>'+ebBtn('Preuzmi '+esc(m.file.name),'chat-download',m.id)+'</div>':'')+'</div></div>').join(''):'<p class="empty">Još nema poruka za ovu obavezu.</p>')+
-  '</div>'+(serviceRestricted()?'<p class="service-readonly">Slanje novih poruka je pauzirano. Prethodne poruke možeš da pregledaš iznad.</p>':
-  '<form id="message-form" class="composer"><textarea name="text" aria-label="Napiši poruku" placeholder="Napiši poruku…" maxlength="1400" rows="2"></textarea><label class="eb-attachment">Priloži dokument<input type="file" name="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.csv"></label><button class="button primary" type="submit">Pošalji poruku</button></form>')+'</section>';
+  '<div class="thread">'+(list.length?list.map(m=>'<div class="message '+(m.role===role?'mine':'')+'"><small>'+esc(person(m.role).name)+' · '+esc(m.date)+(m.task&&!scope?' · '+esc(db.tasks.find(t=>t.id===m.task)?.title):'')+'</small><div class="bubble">'+(m.servicePauseId?'<strong>'+serviceRequestTitle+'</strong><br>':'')+esc(m.text)+(m.file?'<div>'+ebBtn('Preuzmi '+esc(m.file.name),'chat-download',m.id)+'</div>':'')+'</div></div>').join(''):'<p class="empty">Još nema poruka za ovu obavezu.</p>')+
+  '</div><form id="message-form" class="composer"><textarea name="text" aria-label="Napiši poruku" placeholder="Napiši poruku…" maxlength="1400" rows="2"></textarea><label class="eb-attachment">Priloži dokument<input type="file" name="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.csv"></label><button class="button primary" type="submit">Pošalji poruku</button></form></section>';
 }
 const monthName=new Intl.DateTimeFormat('sr-Latn-RS',{month:'long',year:'numeric'});
 function taskList(){
@@ -574,7 +577,7 @@ function inbox(){
  const entries=[];
  for(const [key,data] of Object.entries(book)){
   if(inboxFilter!=='messages') for(const d of data.docs.filter(x=>inboxFilter==='invoices'?x.kind==='Ulazna faktura':x.status==='Za pregled')) entries.push({key,id:d.id,title:d.name,type:inboxFilter==='invoices'?'Primljena faktura':'Dokument za pregled',action:'inbox-doc'});
-  if(inboxFilter==='all'||inboxFilter==='messages') for(const m of data.messages.filter(x=>x.role==='owner'&&!x.read)) entries.push({key,id:m.task,title:m.text,type:'Nepročitana poruka',action:'inbox-message'});
+  if(inboxFilter==='all'||inboxFilter==='messages') for(const m of data.messages.filter(x=>x.role==='owner'&&!x.read)) entries.push({key,id:m.task,title:m.text,type:m.servicePauseId?serviceRequestTitle:'Nepročitana poruka',action:'inbox-message'});
  }
  const tabs=[['all','Sve'],['docs','Dokumenti'],['invoices','Primljene fakture'],['messages','Poruke']];
  return heading('Sanduče','Dolazne poruke i dokumenti svih klijenata.')+
@@ -622,6 +625,7 @@ function workspaceNavigation(hasClient, officeUnread) {
 }
 function render(){
  if(!role){renderSignIn();return;}
+ if(serviceRestricted()){renderServiceLock();return;}
  if(db) ebState();
  const content = { bureau, clients:portfolio, inbox, invites:invitationList, overview:ebOverview,
   tasks:taskList, calendar:ebCalendar, docs:documents, payments, invoices:ebInvoices, messages,
@@ -681,6 +685,7 @@ document.addEventListener('keydown',event=>{
  }
 });
 function show(title,body){
+ if(serviceRestricted()) return;
  if(!dialog.open) dialogTrigger=document.activeElement;
  dialog.innerHTML='<div class="dialog-head"><h2 id="dialog-title">'+title+'</h2><button type="button" class="icon-button" aria-label="Zatvori" data-action="close">'+icon('close')+'</button></div><div class="dialog-body">'+body+'</div>';
  EBoxSelect.close();
@@ -726,6 +731,7 @@ function downloadBlob(content,type,name){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 document.addEventListener('click',event=>{
+ if(serviceRestricted()) return;
  const switcher=app.querySelector('.workspace-switch[open]');
  if(switcher&&!switcher.contains(event.target)) switcher.open=false;
  const button=event.target.closest('button');
@@ -872,8 +878,12 @@ document.addEventListener('input',event=>{
 document.addEventListener('submit',async event=>{
  event.preventDefault();
  const form=event.target;
+ if(serviceRestricted()){
+  if(form.id==='service-reactivation') await serviceSendRequest(form,form.querySelector('button[type="submit"]'));
+  return;
+ }
  if(['eb-service-pause','eb-service-resume'].includes(form.id)){
-  try { serviceSave(form.dataset.id,form.id==='eb-service-pause',Object.fromEntries(new FormData(form))); }
+  try { await serviceSave(form.dataset.id,form.id==='eb-service-pause',Object.fromEntries(new FormData(form))); }
   catch(error){ say(error.message); }
   return;
  }
@@ -952,7 +962,7 @@ let lastDashboardDay = ebBusinessDay();
 function refreshDashboardDay(){
  const day=ebBusinessDay();
  if(day===lastDashboardDay) return;
- if(page==='overview'&&db&&role){
+ if(page==='overview'&&db&&role&&!serviceRestricted()){
   if(dialog.open||app.querySelector('.overview-period[open]')||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
   render();
  }
@@ -963,8 +973,9 @@ window.addEventListener('focus',refreshDashboardDay);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) refreshDashboardDay();});
 window.addEventListener('storage',event=>{
  if(event.key!==storageKey||!event.newValue) return;
- const previousPause=servicePaused();
- storeData=JSON.parse(event.newValue);
+ const previousPause=serviceRestricted()?latestServiceChange(db):null;
+ const requestWasSent=previousPause&&!!serviceRequestFor(db,previousPause.id);
+ storeData=JSON.parse(localStorage.getItem(storageKey)||event.newValue);
  ({book,clients,invites}=storeData);
  if(workspace && authorizedWorkspace(workspace,role,activeSession?.email)) db=book[workspace];
  else if(workspace){
@@ -974,9 +985,13 @@ window.addEventListener('storage',event=>{
   else signOut();
   return;
  }
- if(previousPause!==servicePaused()&&role==='owner'){
-  if(dialog.open&&dialog.querySelector('#doc-form')) dialog.close();
-  render();
+ const pause=serviceRestricted()?latestServiceChange(db):null;
+ if(previousPause?.id!==pause?.id){
+  go('overview');
+  app.querySelector('main h1')?.focus({preventScroll:true});
+  window.scrollTo(0,0);
+ } else if(pause){
+  if(requestWasSent!==!!serviceRequestFor(db,pause.id)) render();
  } else if(!dialog.open&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) render();
 });
 const demoView=new URLSearchParams(location.search).get('prikaz');
