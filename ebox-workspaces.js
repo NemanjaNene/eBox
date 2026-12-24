@@ -29,7 +29,7 @@ function workspaceOptions() {
     const ownSecond = clients[second].email === activeSession?.email;
     return Number(ownSecond)-Number(ownFirst) || clients[first].name.localeCompare(clients[second].name,'sr');
   });
-  const list = hits.slice(0,12).map(key => {
+  const list = hits.map(key => {
     const company = clients[key];
     const active = workspace === key;
     return '<li><button type="button" class="workspace-option" data-action="workspace-switch" ' + dataId(key) +
@@ -37,8 +37,7 @@ function workspaceOptions() {
       '</span><span><strong>' + esc(company.name) + '</strong><small>' + esc(workspaceRelationship(company)) +
       '</small></span>' + (active ? '<span class="workspace-picked">'+icon('check')+'<span class="visually-hidden">Trenutno izabrana</span></span>' : '') + '</button></li>';
   }).join('');
-  return (list ? '<ul class="workspace-options">' + list + '</ul>' : '<p class="empty">Nema radnji za ovaj upit.</p>') +
-    (hits.length > 12 ? '<small class="workspace-result-count">Prikazano 12 od ' + hits.length + '. Pretraži naziv radnje.</small>' : '');
+  return list ? '<ul class="workspace-options">' + list + '</ul>' : '<p class="empty">Nema dostupnih radnji.</p>';
 }
 function workspaceSwitcher() {
   const company = client();
@@ -99,4 +98,27 @@ function workspaceGrant(email) {
   (company.accessEmails ||= []).push(value);
   persist('Demo pristup radnji je dodat.');
   workspaceAccessForm();
+}
+
+function workspacePibExists(pib) {
+  return Object.values(book).some(data => data.ebox?.company?.pib === pib);
+}
+function workspaceAddForm() {
+  if (role !== 'accounting' || client()?.status !== 'Aktivan') return;
+  show('Dodaj radnju', ebForm('workspace-add',
+    '<p class="secondary">Vlasnik ' + esc(client().name) + ' (' + esc(client().email) +
+    ') će novu radnju videti u svom izboru radnji.</p>' + ebPibField('workspace'), 'Dodaj radnju'));
+  ebPibLookup(dialog.querySelector('[data-pib-lookup]'));
+}
+function workspaceAdd(pib) {
+  const owner = client();
+  if (role !== 'accounting' || owner?.status !== 'Aktivan') return;
+  const company = ebRegistryCompany(pib);
+  if (!company || workspacePibExists(pib)) throw Error('Izaberi PIB radnje koja još nije dodata u biro.');
+  const key = uid();
+  const initial = company.name.split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase();
+  clients[key] = { name:company.name, initial, email:owner.email, status:'Aktivan' };
+  book[key] = emptyClient();
+  book[key].ebox = ebEmptyState(company);
+  ebCommit('Radnja ' + company.name + ' je dodata.');
 }

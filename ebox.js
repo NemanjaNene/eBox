@@ -7,15 +7,19 @@ const ebPaymentKinds = ['Gotovina', 'Platna kartica', 'Prenos na račun', 'Insta
 const ebRule = EBoxDomain;
 let ebWorkspace = '';
 let ebView = {};
+function ebEmptyState(company = {}) {
+  return { partners: [], entries: [], statements: [], cashExpenses: [], receipts: [], employees: [], archive: [],
+    items: [], cashiers: [], fiscal: {}, company, supplierInvoices: [], turnoverAdjustments: [], paymentSections: [] };
+}
 function ebState() {
   if (ebWorkspace !== workspace) { ebWorkspace = workspace; ebView = {}; }
   if (db.ebox) {
     db.ebox.supplierInvoices ??= [];
     db.ebox.turnoverAdjustments ??= [];
+    db.ebox.paymentSections ??= [];
     return db.ebox;
   }
-  const data = { partners: [], entries: [], statements: [], cashExpenses: [], receipts: [], employees: [], archive: [],
-    items: [], cashiers: [], fiscal: {}, company: {}, supplierInvoices: [], turnoverAdjustments: [] };
+  const data = ebEmptyState();
   if (workspace === 'sever') {
     data.partners = [
       { id: 'p-kadar', name: 'Studio Kadar', type: 'Kupac', accounts: ['990000000000001001'], pib: '', registry: '' },
@@ -54,7 +58,7 @@ const ebTiles = entries => '<div class="eb-tiles">' + entries.map(([label, value
 const ebActions = (...html) => '<div class="form-actions eb-actions">' + html.join('') + '</div>';
 const ebTabs = (name, options, current) => '<div class="eb-tabs" aria-label="' + esc(name) + '">' + options.map(([key,label]) =>
   '<button type="button" data-action="eb-tab" ' + dataId(key) + ' aria-pressed="' + (current === key) + '">' + esc(label) + '</button>').join('') + '</div>';
-const ebForm = (kind, body, action, id = '') => '<form class="form eb-form" id="eb-' + kind + '" ' + dataId(id) + '>' + body + ebActions(submitButton(action)) + '</form>';
+const ebForm = (kind, body, action, id = '', extraActions = '') => '<form class="form eb-form" id="eb-' + kind + '" ' + dataId(id) + '>' + body + ebActions(submitButton(action), extraActions) + '</form>';
 const ebPair = (...fields) => '<div class="eb-pair">' + fields.join('') + '</div>';
 const ebDetails = pairs => '<dl class="eb-details">' + pairs.map(([label, value]) => '<dt>' + esc(label) + '</dt><dd>' + value + '</dd>').join('') + '</dl>';
 const ebDate = value => ebRule.validDate(value) ? formatDate(value) : '—';
@@ -63,6 +67,68 @@ const ebPartner = (id, data = ebState()) => data.partners.find(item => item.id =
 const ebBuyer = invoice => invoice.buyer?.name || ebPartner(invoice.partner)?.name || invoice.client || '—';
 const ebPartnerOptions = (selected, optional = false) => ebOption('', optional ? 'Bez partnera' : 'Izaberi partnera', selected) +
   ebState().partners.map(p => ebOption(p.id, p.name, selected)).join('');
+const ebDemoRegistry = {
+  '000000001': { name:'Studio Linija (demo)', registry:'00000001', address:'Demo adresa 12, Beograd' },
+  '000000002': { name:'Atelje Most (demo)', registry:'00000002', address:'Demo adresa 24, Valjevo' }
+};
+function ebRegistryCompany(pib) {
+  return Object.hasOwn(ebDemoRegistry,pib) ? { ...ebDemoRegistry[pib], pib } : null;
+}
+function ebPibField(context, value = '') {
+  const invoice = context === 'invoice';
+  return ebField(invoice ? 'PIB kupca' : 'PIB', invoice ? 'buyerPib' : 'pib',
+    'inputmode="numeric" maxlength="9" autocomplete="off" placeholder="9 cifara" data-pib-lookup="' + context + '" ' +
+    (invoice ? '' : 'pattern="[0-9]{9}" ') + (context === 'workspace' ? 'required ' : '') + ebValue(value)) +
+    '<small class="secondary">Demo pretraga registra. Probni PIB: ' + Object.keys(ebDemoRegistry).join(' ili ') + '.</small>' +
+    '<div data-pib-result aria-live="polite"></div>';
+}
+function ebPibMatch(field) {
+  const pib = field.value;
+  if (field.dataset.pibLookup === 'invoice') {
+    const partner = ebState().partners.find(item => item.pib === pib);
+    if (partner) return partner;
+  }
+  return ebRegistryCompany(pib);
+}
+function ebPibLookup(field) {
+  const context = field.dataset.pibLookup;
+  const result = field.form.querySelector('[data-pib-result]');
+  const complete = /^[0-9]{9}$/.test(field.value);
+  const company = complete ? ebPibMatch(field) : null;
+  const existingWorkspace = company && context === 'workspace' && workspacePibExists(company.pib);
+  if (context === 'workspace') field.form.querySelector('button[type="submit"]').disabled = !company || existingWorkspace;
+  if (!company || existingWorkspace) {
+    result.innerHTML = !field.value ? '' : '<small class="secondary">' +
+      (existingWorkspace ? 'Radnja sa ovim PIB-om već postoji u birou.' :
+        complete ? 'Nema rezultata za ovaj PIB.' : 'PIB mora da sadrži 9 cifara.') + '</small>';
+    return;
+  }
+  result.innerHTML = ebDetails([['Naziv',esc(company.name)], ['Matični broj',esc(company.registry || '—')],
+    ['Adresa',esc(company.address || '—')]]) + (context === 'workspace' ? '' :
+    ebBtn(context === 'partner' ? 'Popuni podatke' : company.id ? 'Izaberi partnera' : 'Dodaj i izaberi partnera', 'pib-apply'));
+}
+function ebPibApply(button) {
+  const form = button.form;
+  const field = form?.querySelector('[data-pib-lookup]');
+  if (!field) return;
+  const company = ebPibMatch(field);
+  if (!company) return;
+  if (form.id === 'eb-partner') {
+    for (const key of ['name','registry','address']) form.elements[key].value = company[key];
+    form.elements.name.focus();
+  } else if (form.id === 'eb-invoice') {
+    const partner = company.id ? company : { ...company, id:uid(), accounts:[], type:'Kupac' };
+    const select = form.elements.partner;
+    if (!company.id) {
+      ebState().partners.push(partner);
+      persist('Demo partner je dodat.');
+    }
+    select.innerHTML = ebPartnerOptions(partner.id);
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    field.closest('details').open = false;
+    select.focus();
+  }
+}
 const ebMonth = () => ebView.month || dateOffset(0).slice(0, 7);
 const ebRange = (row, start, end) => row.date >= start && row.date <= end;
 function ebCommit(message, close = true) {
@@ -120,8 +186,7 @@ function ebOverview() {
     '<section class="overview-hero"><div class="overview-hero-copy"><h2>Tvoje poslovanje.<br><span>U jasnim brojkama.</span></h2>' +
     '<p>Računi, uplate i obaveze firme ' + esc(client().name) + ' na jednom mestu.</p>' +
     '<div class="overview-hero-actions"><button type="button" class="button" data-page="bank">' + icon('wallet') +
-    'Banka i izvodi</button>' + (ebDemoTaxTask() ? ebPage('Nalozi za plaćanje','payments') :
-      buttons('Pripremi uplatu','eb-ips-form',{glyph:'plus',data:dataId('')})) + '</div></div>' +
+    'Banka i izvodi</button>' + ebPage('Nalozi za plaćanje','payments') + '</div></div>' +
     '<div class="overview-hero-amount"><span>Ukupan promet po računu</span><strong>' + esc(currency(ebRule.total(range))) +
     '</strong><small>' + ebDate(start) + ' – ' + ebDate(end) + ' · Bankarski prilivi</small></div></section>' +
     '<section class="overview-receivables"><h2>Pregled naplate faktura</h2><div class="overview-stats">' + balanceCards + '</div></section>' +
@@ -146,7 +211,7 @@ function ebOverview() {
 function ebPriorityTask(task) {
   const label = isLate(task) ? 'Rok je prošao' : 'Sledeća obaveza';
   const action = task.amount && task.status === 'Otvoreno' && role !== 'accounting'
-    ? (ebDemoTaxTask()?.id === task.id ? ebPage('Prikaži QR za uplatu','payments') : ebBtn('Pripremi uplatu','ips-form',task.id))
+    ? (ebDemoTaxTask()?.id === task.id ? ebPage('Prikaži QR za uplatu','payments') : ebBtn('Otvori obavezu','event-open',task.id))
     : ebBtn('Otvori obavezu','event-open',task.id);
   return '<article class="overview-next"><span class="overview-stat-icon">' + icon('calendar') + '</span>' +
     '<div><small>' + label + ' · ' + ebDate(task.date) + '</small><h3>' + esc(task.title) + '</h3>' +
@@ -254,34 +319,59 @@ function ebLine(line = {}) {
     ebBtn('Ukloni', 'line-remove') + '</div>';
 }
 const ebInvoiceLines = invoice => invoice.lines || [{ name: invoice.item, qty: 1, price: invoice.amount }];
+const ebUsesSef = kind => kind === 'Račun' || kind === 'Avansni račun';
+function ebIssueInvoice(invoice, company) {
+  invoice.number = ebRule.number(db.invoices, invoice.kind, invoice.date);
+  invoice.state = 'Izdat';
+  invoice.issuer = { name:client().name, ...company };
+  invoice.buyer = { ...ebPartner(invoice.partner) };
+}
 function ebInvoiceForm(id = '') {
   const i = db.invoices.find(invoice => invoice.id === id);
   if (id && i?.state !== 'Nacrt') return;
   const selectedKind = i?.kind || (page === 'invoices' && ebRule.types[ebView.kind] ? ebView.kind : 'Račun');
   show(i ? 'Uredi nacrt' : 'Novi izlazni dokument', ebForm('invoice', ebPair(
     ebSelect('Vrsta dokumenta', 'kind', ebOptions(Object.keys(ebRule.types), selectedKind)),
-    ebSelect('Kupac', 'partner', ebPartnerOptions(i?.partner), 'required')) +
+    '<div>' + ebSelect('Kupac', 'partner', ebPartnerOptions(i?.partner), 'required') +
+    '<details class="eb-buyer-lookup"><summary>Pronađi kupca po PIB-u</summary>' + ebPibField('invoice') + '</details></div>') +
     ebPair(ebField('Datum dokumenta', 'date', 'type="date" required ' + ebValue(i?.date || dateOffset(0))),
       ebField('Rok plaćanja ili isporuke', 'due', 'type="date" ' + ebValue(i?.due))) +
     '<div class="eb-lines">' + (i ? ebInvoiceLines(i) : [{}]).map(ebLine).join('') + '</div>' +
     ebActions(ebBtn('Dodaj stavku', 'line-add')) + '<label>Napomena<textarea name="note" maxlength="400" rows="2">' + esc(i?.note) + '</textarea></label>' +
-    '<p class="secondary">Broj se dodeljuje pri izdavanju. Izdavanje u ovoj verziji je demonstraciono.</p>', 'Sačuvaj nacrt', id));
+    '<p class="secondary">Broj se dodeljuje pri izdavanju. Slanje u SEF je demonstraciono.</p>', 'Sačuvaj nacrt', id,
+    '<span data-invoice-sef' + (ebUsesSef(selectedKind) ? '' : ' hidden') +
+    '><button class="button" type="submit" value="sef">Izdaj i pošalji u SEF (demo)</button></span>'));
+}
+function ebInvoicePaymentHistory(invoice, entries) {
+  const open = ebRule.balance(invoice, entries);
+  const rows = ebRule.settlements(entries, invoice.id).sort(ebSort).map(row =>
+    ebRow([ebDate(row.date), currency(row.amount), esc(row.description || '—')]));
+  return {
+    totals:[['Naplaćeno',currency(ebRule.amount(invoice.amount - open))],['Za naplatu',currency(open)]],
+    history:'<h3>Evidentirane uplate</h3>' + ebTable(['Datum uplate','Iznos','Opis'], rows,
+      invoice.paid ? 'Datumi pojedinačnih uplata nisu evidentirani.' : 'Još nema povezanih uplata.')
+  };
+}
+function ebSefStatus(invoice) {
+  const status = invoice.exchange || (invoice.channel?.startsWith('SEF') ? 'Na SEF-u · demo' : 'Nije na SEF-u');
+  const tone = { 'Poslat':'warn', 'Pregledan':'warn', 'Prihvaćen':'good', 'Storniran':'urgent' }[status.split(' · ')[0]];
+  return ebBadge(status, tone);
 }
 function ebShowInvoice(id) {
   const i = db.invoices.find(invoice => invoice.id === id);
   if (!i) return;
-  const e = ebState();
   const order = i.kind === 'E-otpremnica';
+  const payments = ebRule.isFinal(i) ? ebInvoicePaymentHistory(i, ebState().entries) : { totals:[], history:'' };
   const rows = ebInvoiceLines(i).map(item => ebRow([esc(item.name), esc(item.qty), ...(order ? [] : [currency(item.price), currency(ebRule.amount(item.qty * item.price))])]));
-  const status = i.exchange || 'Nije poslat';
+  const exchange = ebUsesSef(i.kind) ? ['SEF status', ebSefStatus(i)] : ['Razmena', esc(i.exchange || 'Nije poslat')];
   show(esc(i.kind + ' · ' + (i.number || 'Nacrt')), ebDetails([['Kupac', esc(ebBuyer(i))], ['Datum', ebDate(i.date)], ['Rok', ebDate(i.due)],
-    ['Status', ebInvoiceStatus(i)], ['Ukupno', order ? '—' : currency(i.amount)], ...(ebRule.isFinal(i) ? [['Za naplatu', currency(ebRule.balance(i, e.entries))]] : []),
-    ['Kanal', esc(i.channel || 'eBox')], ['Razmena', esc(status)]]) +
-    ebTable(order ? ['Stavka','Količina'] : ['Stavka', 'Količina', 'Cena', 'Ukupno'], rows) +
+    ['Status', ebInvoiceStatus(i)], ['Ukupno', order ? '—' : currency(i.amount)], ...payments.totals,
+    ['Kanal', esc(i.channel || 'eBox')], exchange]) +
+    ebTable(order ? ['Stavka','Količina'] : ['Stavka', 'Količina', 'Cena', 'Ukupno'], rows) + payments.history +
     (i.note ? '<p class="secondary">' + esc(i.note) + '</p>' : '') +
     ebActions(ebBtn('Preuzmi PDF', 'invoice-pdf', id), i.state === 'Nacrt' ? ebBtn('Uredi', 'invoice-new', id) + ebBtn('Izdaj demo dokument', 'invoice-issue', id, 'primary') :
-      (i.kind !== 'Predračun' && !i.exchange ? ebBtn(order ? 'Simuliraj slanje e-otpremnice' : 'Simuliraj slanje u SEF', 'invoice-send', id) : '') +
-      (i.exchange?.startsWith('Poslat') ? ebBtn('Osveži demo status', 'invoice-exchange', id) : '')));
+      (order && !i.exchange ? ebBtn('Simuliraj slanje e-otpremnice', 'invoice-send', id) : '') +
+      (['Poslat · demo','Pregledan · demo'].includes(i.exchange) ? ebBtn('Osveži demo status', 'invoice-exchange', id) : '')));
 }
 function ebPartners() {
   const { partners } = ebState();
@@ -302,7 +392,7 @@ function ebPartnerForm(id) {
   const p = ebPartner(id);
   show(p ? 'Izmeni partnera' : 'Novi partner', ebForm('partner', ebField('Naziv', 'name', 'required maxlength="120" ' + ebValue(p?.name)) +
     ebSelect('Vrsta partnera', 'type', ebOptions(['Kupac','Dobavljač','Kupac i dobavljač'], p?.type)) +
-    ebPair(ebField('PIB', 'pib', 'inputmode="numeric" pattern="[0-9]{9}" ' + ebValue(p?.pib)), ebField('Matični broj', 'registry', 'inputmode="numeric" pattern="[0-9]{8}" ' + ebValue(p?.registry))) +
+    ebPair('<div>' + ebPibField('partner',p?.pib) + '</div>', ebField('Matični broj', 'registry', 'inputmode="numeric" pattern="[0-9]{8}" ' + ebValue(p?.registry))) +
     ebPair(ebField('Adresa', 'address', 'maxlength="120" ' + ebValue(p?.address)), ebField('E-adresa', 'email', 'type="email" maxlength="160" ' + ebValue(p?.email))) +
     '<label>Računi, po jedan u redu<textarea name="accounts" maxlength="300" rows="3" placeholder="000-0000000000000-00">' +
     esc(p?.accounts.join('\n')) + '</textarea></label>', 'Sačuvaj partnera', id));
@@ -397,32 +487,53 @@ function ebBankImport(id = '') {
     ebActions(ebBtn('Preuzmi CSV šablon', 'bank-template')) +
     '<p class="secondary">Koristi testne izvode do 512 kB. Automatski prijem iz banke ili sa e-pošte nije povezan.</p>', 'Uvezi izvod', id));
 }
-function ebStatementOpen(id) {
+function ebStatementOpen(id, entryId = '') {
   const e = ebState();
   const s = e.statements.find(row => row.id === id);
   if (!s) return;
-  const [status,tone] = ebRule.statementStatus(s, e.entries);
-  show('Izvod ' + esc(s.number), ebDetails([['Banka',esc(s.bank)],['Račun firme',esc(s.account)],['Datum',ebDate(s.date)],['Status',ebBadge(status,tone)]]) +
+  const lines = e.entries.filter(row => row.statement === id).sort(ebSort);
+  const selected = lines.find(row => row.id === entryId) || lines.find(ebRule.entryNeedsReview) || lines[0];
+  const [status,tone,pending] = ebRule.statementStatus(s, e.entries);
+  const canAutoMatch = lines.some(row => !row.invoice && !row.reviewed);
+  const previous = dialog.open ? dialog.querySelector('.eb-statement-workspace') : null;
+  const scrollTop = previous?.dataset.statement === id ? previous.querySelector('.table-wrap')?.scrollTop : 0;
+  const rows = lines.map(row => {
+    const description = row.description || row.name || 'Stavka izvoda';
+    const active = row === selected;
+    return ebRow([
+      '<strong>' + esc(description) + '</strong><small>' + ebDate(row.date) + '</small>',
+      '<strong>' + currency(row.amount) + '</strong><small>' + (row.direction === 'in' ? 'Priliv' : 'Odliv') + '</small>',
+      ebRule.entryNeedsReview(row) ? ebBadge('Za proveru','warn') : ebBadge('Obrađeno','good'),
+      '<button type="button" class="button small" data-action="eb-statement-entry" ' + dataId(row.id) +
+      ' aria-pressed="' + active + '" aria-label="Izaberi stavku ' + esc(description) + '">' + (active ? 'Izabrano' : 'Izaberi') + '</button>'
+    ]);
+  });
+  show('Izvod ' + esc(s.number), '<div class="eb-statement-workspace" data-statement="' + esc(id) + '">' +
+    '<section class="eb-statement-pane" aria-labelledby="statement-summary-title"><h3 id="statement-summary-title" tabindex="-1">Stavke izvoda</h3>' +
+    ebDetails([['Banka',esc(s.bank)],['Račun firme',esc(s.account)],['Datum',ebDate(s.date)],
+      ['Status',ebBadge(status,tone) + (pending ? ' <span class="secondary">' + pending + ' za pregled</span>' : '')]]) +
     (s.error ? '<div class="eb-notice" role="status">' + esc(s.error) + '</div>' : '') +
-    ebTable(['Datum','Opis','Smer','Iznos','Obrada',''], e.entries.filter(row => row.statement === id).sort(ebSort).map(row => ebRow([
-      ebDate(row.date), esc(row.description || row.name || 'Stavka izvoda'), row.direction === 'in' ? 'Priliv' : 'Odliv', currency(row.amount),
-      row.direction === 'in' ? (row.invoice || row.reviewed ? ebBadge('Obrađeno','good') : ebBadge(row.partner ? 'Proveri račun i iznos' : 'Proveri uplatioca','warn')) :
-        (row.category ? ebBadge('Obrađeno','good') : ebBadge('Proveri namenu','warn')), ebBtn('Otvori', 'entry', row.id)
-    ]))) + ebActions(s.file ? ebBtn('Preuzmi original', 'statement-file', id) : '', s.error ? ebBtn('Pokušaj ponovo', 'bank-import', id, 'primary') : ebBtn('Rasknjiži stavke', 'statement-reconcile', id, 'primary')));
+    ebTable(['Stavka','Iznos','Obrada','<span class="visually-hidden">Izbor</span>'], rows, 'Nema učitanih stavki.') +
+    ebActions(s.file ? ebBtn('Preuzmi original','statement-file',id) : '',
+      s.error ? ebBtn('Pokušaj ponovo','bank-import',id,'primary') :
+        canAutoMatch ? ebBtn('Automatski poveži stavke','statement-reconcile',id) : '') + '</section>' +
+    '<section class="eb-statement-pane" aria-labelledby="statement-entry-title"><h3 id="statement-entry-title" tabindex="-1">Rasknjižavanje</h3>' +
+    (selected ? '<h4>' + (selected.direction === 'in' ? 'Priliv i usaglašavanje' : 'Odliv i kategorizacija') + '</h4>' +
+      ebEntryEditor(selected,e,true) : '<p class="empty">Rasknjižavanje je dostupno kada izvod ima učitane stavke.</p>') +
+    '</section></div>');
+  const table = dialog.querySelector('.eb-statement-workspace .table-wrap');
+  if (table && scrollTop) table.scrollTop = scrollTop;
 }
-function ebEntryOpen(id) {
-  const e = ebState();
-  const row = e.entries.find(entry => entry.id === id);
-  if (!row) return;
+function ebEntryEditor(row, e, inStatement = false) {
   const inbound = row.direction === 'in';
   const available = e.entries.filter(entry => entry.id !== row.id);
   const invoices = db.invoices.filter(i => ebRule.isFinal(i) && (i.id === row.invoice || ebRule.balance(i, available) >= row.amount));
   const bills = e.supplierInvoices.filter(i => i.id === row.invoice || ebSupplierBalance(i, available) >= row.amount);
-  const used = ebRule.total(e.cashExpenses.filter(expense => expense.withdrawal === id));
+  const used = ebRule.total(e.cashExpenses.filter(expense => expense.withdrawal === row.id));
   const parent = e.statements.find(s => s.id === row.statement);
-  show(inbound ? 'Priliv i usaglašavanje' : 'Odliv i kategorizacija', ebDetails([['Datum',ebDate(row.date)],['Iznos',currency(row.amount)],
+  return ebDetails([['Datum',ebDate(row.date)],['Iznos',currency(row.amount)],
     ['Opis',esc(row.description || '—')],['Račun druge strane',esc(row.bankAccount || '—')],['Referenca',esc(row.reference || '—')],
-    ['Izvor',parent ? ebBtn('Izvod ' + esc(parent.number), 'statement-open', parent.id) : 'Ručna evidencija']]) +
+    ...(inStatement ? [] : [['Izvor',parent ? ebBtn('Izvod ' + esc(parent.number), 'statement-open', parent.id) : 'Ručna evidencija']])]) +
     ebForm('entry', ebSelect('Partner', 'partner', ebPartnerOptions(row.partner || '', true)) +
       (inbound ? ebSelect('Povezani račun', 'invoice', ebOption('', 'Bez povezivanja', row.invoice || '') + invoices.map(i =>
         ebOption(i.id, i.number + ' · ' + ebBuyer(i), row.invoice)).join('')) +
@@ -430,9 +541,14 @@ function ebEntryOpen(id) {
         ebSelect('Kategorija', 'category', ebOption('', 'Izaberi kategoriju', row.category || '') + ebOptions(ebCategories, row.category)) +
         ebSelect('Račun dobavljača', 'invoice', ebOption('', 'Bez povezivanja', row.invoice || '') + bills.map(i =>
           ebOption(i.id, i.number + ' · ' + (ebPartner(i.partner)?.name || '—'), row.invoice)).join(''))),
-    'Sačuvaj', id) +
+    inStatement ? 'Sačuvaj rasknjižavanje' : 'Sačuvaj', row.id) +
     (row.category === 'Podizanje gotovine' ? '<p class="secondary">Raspoloživo za evidentiranje ' + currency(ebRule.amount(row.amount - used)) + '</p>' +
-      ebActions(ebBtn('Evidentiraj trošenje gotovine', 'cash-expense-new', id)) : ''));
+      ebActions(ebBtn('Evidentiraj trošenje gotovine', 'cash-expense-new', row.id)) : '');
+}
+function ebEntryOpen(id) {
+  const e = ebState();
+  const row = e.entries.find(entry => entry.id === id);
+  if (row) show(row.direction === 'in' ? 'Priliv i usaglašavanje' : 'Odliv i kategorizacija', ebEntryEditor(row,e));
 }
 function ebCashExpenseForm(id) {
   const e = ebState();
@@ -553,7 +669,8 @@ function ebSettings() {
   const settings = e.fiscal;
   const company = e.company;
   return heading('Podešavanja', 'Podaci firme, fiskalizacija i integracije.',
-    role === 'accounting' ? buttons('Pristup radnji','workspace-access',{glyph:'users'}) : '') +
+    role === 'accounting' ? ebActions(buttons('Pristup radnji','workspace-access',{glyph:'users'}),
+      client().status === 'Aktivan' ? ebBtn('Dodaj radnju','workspace-add','','primary') : '') : '') +
     '<div class="eb-columns">' + ebCard('Podaci firme', ebForm('company', ebPair(
       ebField('Naziv izdavaoca', 'name', 'required maxlength="120" ' + ebValue(company.name || client().name)),
       ebField('PIB', 'pib', 'inputmode="numeric" pattern="[0-9]{9}" ' + ebValue(company.pib))) +
@@ -730,47 +847,91 @@ const ebDemoTaxPayments = [
   { id:'nezaposlenost', label:'Osiguranje za slučaj nezaposlenosti', glyph:'doc', amount:500 }
 ];
 function ebDemoTaxTask() {
-  if (role !== 'owner' || workspace !== 'sever') return;
+  if (workspace !== 'sever') return;
   const task = db?.tasks.find(item => item.id === 'tax');
   if (task && task.status !== 'Otkazano' && task.amount === ebRule.total(ebDemoTaxPayments)) return task;
 }
-function ebDemoTaxPanel(task) {
+function ebDemoTaxPanel(task, section) {
   const status = paymentStatus(task);
-  const rows = ebDemoTaxPayments.map(payment => '<li><span class="overview-stat-icon is-rose">' + icon(payment.glyph) +
+  const addedOrders = section?.orders ?? [];
+  const rows = [...ebDemoTaxPayments, ...addedOrders].map(payment => '<li><span class="overview-stat-icon is-rose">' + icon(payment.glyph) +
     '</span><strong>' + esc(payment.label) + '</strong><span class="demo-tax-amount">' + esc(currency(payment.amount)) + '</span>' +
-    (status === 'Za uplatu' ? ebBtn('Prikaži QR','tax-qr',payment.id,'small primary') : '') + '</li>').join('');
+    (status === 'Za uplatu' || payment.due ? ebBtn('Prikaži QR','payment-qr',payment.id,'small primary') : '') + '</li>').join('');
   return '<section class="card demo-tax-card" aria-labelledby="demo-tax-heading"><div class="demo-tax-header"><div>' +
     '<h2 id="demo-tax-heading">Porez i doprinosi</h2><p class="secondary">Rok za uplatu ' + formatDate(task.date) +
-    '</p></div><div class="demo-tax-total"><span>Ukupno</span><strong>' + esc(currency(task.amount)) + '</strong></div></div>' +
+    '</p></div><div class="demo-tax-total"><span>Ukupno</span><strong>' + esc(currency(task.amount + ebRule.total(addedOrders))) + '</strong></div></div>' +
     '<div class="demo-tax-notice"><strong>Demo podaci</strong><span>QR kodovi služe za prikaz i ne mogu da pokrenu uplatu.</span></div>' +
     '<ul class="demo-tax-list">' + rows + '</ul><div class="demo-tax-footer">' +
     (status === 'Za uplatu' ? '<p class="secondary">U banci se koristi opcija IPS Skeniraj. Na istom telefonu možeš učitati sačuvani QR iz galerije ako banka to podržava.</p>' : tag(status)) +
+    (section && role === 'accounting' ? ebBtn('Pripremi IPS QR kod','ips-form',section.title) : '') +
     buttons('Detalji obaveze','task',{style:'small',data:dataId(task.id)}) + '</div></section>';
 }
-function ebDemoTaxQr(id) {
-  const task = ebDemoTaxTask();
-  const payment = ebDemoTaxPayments.find(item => item.id === id);
-  if (!task || !payment || paymentStatus(task) !== 'Za uplatu') return;
-  const image = ebQrDataUrl('eBox DEMO | ' + payment.label + ' | ' + payment.amount + ' RSD');
-  show(esc(payment.label), '<div class="demo-tax-notice"><strong>Primer IPS QR koda</strong><span>Probni QR za prikaz. Uplata nije moguća.</span></div>' +
-    '<div class="demo-tax-qr-layout"><img class="eb-qr" src="' + image + '" alt="Demo QR kod za ' + esc(payment.label) + '">' +
-    '<div>' + ebDetails([['Radnja',esc(client().name)],['Iznos',esc(currency(payment.amount))],['Rok',formatDate(task.date)],
-      ['Račun primaoca','Prema poreskom rešenju'],['Poziv na broj','Prema poreskom rešenju']]) +
-    '<div class="form-actions"><a class="button primary" download="ebox-demo-' + payment.id + '.png" href="' + image +
-    '">' + icon('download') + 'Preuzmi QR</a></div></div></div>');
+const ebPaymentSectionNames = ['Porez i doprinosi','Plate','Takse','Ostalo'];
+function ebAvailablePaymentSections() {
+  const sections = ebState().paymentSections;
+  return ebPaymentSectionNames.filter(title => !sections.some(section => section.title === title));
 }
-function ebIpsForm(id) {
-  const task = db.tasks.find(t => t.id === id);
-  show('Pripremi IPS QR nalog', ebForm('ips', '<p class="secondary">Prepiši tačne podatke sa uplatnice. Generisanje QR koda ne šalje novac.</p>' +
-    ebField('Primalac', 'recipient', 'required maxlength="70"') +
-    ebPair(ebField('Račun primaoca', 'account', 'required maxlength="24"'),
-      ebField('Iznos (RSD)', 'amount', 'required type="number" min="0.01" max="300000" step="0.01" ' + ebValue(task?.amount))) +
+function ebPaymentSectionForm() {
+  if (role !== 'accounting') return;
+  const options = ebAvailablePaymentSections();
+  if (options.length) show('Dodaj sekciju', ebForm('payment-section', ebSelect('Vrsta sekcije','title',ebOptions(options,options[0])), 'Dodaj sekciju'));
+}
+function ebSavedPaymentPanels(sections) {
+  return sections.map(section => ebCard(esc(section.title),
+    ebTable(['Nalog','Rok','Iznos','QR kod'], section.orders.map(order => ebRow([
+      esc(order.label), formatDate(order.due), currency(order.amount), ebBtn('Prikaži QR','payment-qr',order.id)
+    ])), 'Još nema pripremljenih naloga u ovoj sekciji.'),
+    role === 'accounting' ? ebBtn('Pripremi IPS QR kod','ips-form',section.title) : '')).join('');
+}
+function ebPaymentOrder(id) {
+  const saved = ebState().paymentSections.flatMap(section => section.orders).find(order => order.id === id);
+  if (saved) return saved;
+  const task = ebDemoTaxTask();
+  const example = ebDemoTaxPayments.find(payment => payment.id === id);
+  if (example && task && paymentStatus(task) === 'Za uplatu') return { ...example, due:task.date };
+}
+function ebPaymentDetails(order) {
+  return [['Radnja',client().name],['Iznos',currency(order.amount)],['Rok',formatDate(order.due)],
+    ['Primalac',order.recipient || 'Prema poreskom rešenju'],['Račun primaoca',order.account || 'Prema poreskom rešenju'],
+    ['Poziv na broj',order.reference ? order.model + ' / ' + order.reference : 'Prema poreskom rešenju']];
+}
+function ebPaymentQrCanvas(order) {
+  return ebQrCanvas('eBox DEMO | ' + order.label + ' | ' + order.amount + ' RSD | ' + order.id);
+}
+function ebShowPaymentQr(id) {
+  const order = ebPaymentOrder(id);
+  if (!order) return;
+  const image = ebPaymentQrCanvas(order).toDataURL();
+  show(esc(order.label), '<div class="demo-tax-notice"><strong>Primer IPS QR koda</strong><span>Probni QR za prikaz. Uplata nije moguća.</span></div>' +
+    '<div class="demo-tax-qr-layout"><img class="eb-qr" src="' + image + '" alt="Demo QR kod za ' + esc(order.label) + '">' +
+    '<div>' + ebDetails(ebPaymentDetails(order).map(([label,value]) => [label,esc(value)])) +
+    '<div class="form-actions"><a class="button" download="ebox-demo-' + esc(order.id) + '.png" href="' + image +
+    '">' + icon('download') + 'Preuzmi QR (PNG)</a>' + ebBtn('Preuzmi nalog (PDF)','payment-pdf',order.id,'primary') + '</div></div></div>');
+}
+function ebDownloadPaymentPdf(id) {
+  const order = ebPaymentOrder(id);
+  if (!order) return;
+  const details = ebPaymentDetails(order).map(([label,value]) => label + ': ' + value);
+  if (order.code) details.push('Šifra plaćanja: ' + order.code);
+  ebPdf('Nalog za plaćanje', [order.label, 'Demo nalog · Uplata nije moguća.', '', ...details],
+    'ebox-nalog-' + order.id + '.pdf', ebPaymentQrCanvas(order));
+}
+function ebIpsForm(title) {
+  if (role !== 'accounting') return;
+  const section = ebState().paymentSections.find(item => item.title === title);
+  if (!section) return;
+  show('Pripremi IPS QR nalog', ebForm('ips', '<p class="secondary">Sekcija ' + esc(title) +
+    '. Koristi probne podatke. Nalog će biti dostupan paušalcu u prikazu ove radnje.</p>' +
+    ebField('Naziv naloga', 'label', 'required maxlength="70"') +
+    ebPair(ebField('Primalac', 'recipient', 'required maxlength="70"'),
+      ebField('Račun primaoca', 'account', 'required maxlength="24"')) +
+    ebPair(ebField('Iznos (RSD)', 'amount', 'required type="number" min="0.01" max="300000" step="0.01"'),
+      ebField('Rok za uplatu', 'due', 'required type="date" ' + ebValue(ebBusinessDay()))) +
     ebPair(ebField('Šifra plaćanja', 'code', 'required inputmode="numeric" pattern="[0-9]{3}"'),
       ebSelect('Model', 'model', ebOptions(['00','97'],'00'))) +
-    ebField('Poziv na broj', 'reference', 'maxlength="20"') +
-    ebField('Svrha plaćanja', 'purpose', 'maxlength="35" ' + ebValue(task?.title?.slice(0,35))), 'Generiši QR kod', id));
+    ebField('Poziv na broj', 'reference', 'maxlength="20"'), 'Sačuvaj demo nalog', title));
 }
-function ebQrDataUrl(payload) {
+function ebQrCanvas(payload) {
   const qr = new EBoxQRCode(-1, 0);
   qr.addData(String.fromCharCode(...new TextEncoder().encode(payload)));
   qr.make();
@@ -787,17 +948,9 @@ function ebQrDataUrl(payload) {
       if (qr.isDark(y, x)) context.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
     }
   }
-  return canvas.toDataURL();
+  return canvas;
 }
-function ebIpsShow(form) {
-  const image = ebQrDataUrl(ebRule.transferPayload(form));
-  show('IPS QR nalog', '<img class="eb-qr" src="' + image + '" alt="IPS QR kod naloga">' +
-    ebDetails([['Primalac',esc(form.recipient)],['Račun',esc(ebRule.account(form.account))],['Iznos',currency(Number(form.amount))],
-      ['Poziv na broj',esc(form.reference || '—')]]) +
-    '<p class="secondary">Skeniraj u aplikaciji banke i proveri podatke pre potvrde.</p>' +
-    '<div class="form-actions"><a class="button" download="ebox-ips-qr.png" href="' + image + '">Preuzmi PNG</a></div>');
-}
-function ebPdf(title, groups, name) {
+function ebPdf(title, groups, name, qr) {
   const canvas = document.createElement('canvas');
   canvas.width = 1190;
   canvas.height = 1684;
@@ -850,6 +1003,10 @@ function ebPdf(title, groups, name) {
     ctx.strokeStyle = '#b4c9bf'; ctx.beginPath(); ctx.moveTo(80,278); ctx.lineTo(1110,278); ctx.stroke();
     ctx.font = '28px sans-serif';
     lines.slice(page * 28, (page + 1) * 28).forEach((line,index) => ctx.fillText(line,80,335+index*44));
+    if (page === 0 && qr) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(qr, 80, 335 + lines.length * 44 + 24);
+    }
     const image = Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.86).split(',')[1]), x => x.charCodeAt(0));
     const p = 3 + page * 3, imageId = p + 1, content = p + 2;
     kids.push(p + ' 0 R');
@@ -904,29 +1061,28 @@ function ebClick(button) {
         break;
       }
       case 'invoice-new': ebInvoiceForm(id); break;
+      case 'pib-apply': ebPibApply(button); break;
+      case 'workspace-add': workspaceAddForm(); break;
       case 'invoice-open': ebShowInvoice(id); break;
       case 'invoice-issue': {
         const i = invoice();
         if (i?.state !== 'Nacrt') break;
-        i.number = ebRule.number(db.invoices, i.kind, i.date);
-        i.state = 'Izdat';
-        i.issuer = { name: client().name, ...e.company };
-        i.buyer = { ...ebPartner(i.partner) };
+        ebIssueInvoice(i, e.company);
         ebCommit('Demo dokument ' + i.number + ' je izdat.', false); ebShowInvoice(id);
         break;
       }
       case 'invoice-send': {
         const i = invoice();
-        if (!i?.number || i.kind === 'Predračun' || i.exchange) break;
+        if (!i?.number || i.kind !== 'E-otpremnica' || i.exchange) break;
         i.exchange = 'Poslat · demo';
-        i.channel = i.kind === 'E-otpremnica' ? 'e-Otpremnica · demo' : 'SEF · demo';
+        i.channel = 'e-Otpremnica · demo';
         ebCommit('Simulirano slanje je evidentirano.', false); ebShowInvoice(id);
         break;
       }
       case 'invoice-exchange': {
         const i = invoice();
-        if (i?.exchange?.startsWith('Poslat')) {
-          i.exchange = 'Prihvaćen · demo';
+        if (i?.exchange === 'Poslat · demo' || i?.exchange === 'Pregledan · demo') {
+          i.exchange = ebUsesSef(i.kind) && i.exchange === 'Poslat · demo' ? 'Pregledan · demo' : 'Prihvaćen · demo';
           ebCommit('Demo status je osvežen.', false); ebShowInvoice(id);
         }
         break;
@@ -940,7 +1096,8 @@ function ebClick(button) {
         ebPdf(i.kind + ' ' + (i.number || '· nacrt'), [
           'Izdavalac: ' + issuer.name + (issuer.pib ? '  ·  PIB ' + issuer.pib : ''),
           issuer.address || '', issuer.account ? 'Račun: ' + issuer.account : '', 'Kupac: ' + (buyer?.name || ebBuyer(i)),
-          buyer?.pib ? 'PIB kupca: ' + buyer.pib : '', 'Datum dokumenta: ' + ebDate(i.date), i.due ? 'Rok: ' + ebDate(i.due) : '', '',
+          buyer?.pib ? 'PIB kupca: ' + buyer.pib : '', buyer?.registry ? 'Matični broj kupca: ' + buyer.registry : '',
+          buyer?.address || '', 'Datum dokumenta: ' + ebDate(i.date), i.due ? 'Rok: ' + ebDate(i.due) : '', '',
           ...ebInvoiceLines(i).map(line => line.qty + ' × ' + line.name + (showPrice ? '  /  ' + currency(line.price) : '')),
           ...(showPrice ? ['', 'Ukupno: ' + currency(i.amount)] : []), i.note || ''
         ], 'ebox-' + (i.number || 'nacrt') + '.pdf');
@@ -978,7 +1135,11 @@ function ebClick(button) {
           ebRule.matchRow(row, e.partners, db.invoices, e.entries);
           ebMatchSupplier(row, e.supplierInvoices, e.entries);
         }
-        ebCommit('Stavke izvoda su proverene.', false); ebStatementOpen(id); break;
+        const selected = dialog.querySelector('.eb-statement-workspace [aria-pressed="true"]')?.dataset.id;
+        ebCommit('Stavke izvoda su proverene.', false);
+        ebStatementOpen(id, selected);
+        dialog.querySelector('#statement-summary-title')?.focus();
+        break;
       }
       case 'bank-template':
         downloadBlob('datum;smer;iznos;racun;partner;referenca;opis;id\n' + dateOffset(0) + ';in;12000,00;990-1001-01;Studio Kadar;RN-012;Demo uplata;DEMO-1\n',
@@ -987,6 +1148,13 @@ function ebClick(button) {
       case 'suppliers': ebSuppliers(); break;
       case 'supplier-form': ebSupplierForm(); break;
       case 'statement-open': ebStatementOpen(id); break;
+      case 'statement-entry': {
+        const statementId = button.closest('.eb-statement-workspace')?.dataset.statement;
+        if (!statementId || !e.entries.some(row => row.id === id && row.statement === statementId)) break;
+        ebStatementOpen(statementId, id);
+        dialog.querySelector('#statement-entry-title')?.focus();
+        break;
+      }
       case 'statement-file': {
         const file = e.statements.find(s => s.id === id)?.file;
         if (file) download(file.data, file.name);
@@ -1079,7 +1247,9 @@ function ebClick(button) {
           go('payments');
         }
         break;
-      case 'tax-qr': ebDemoTaxQr(id); break;
+      case 'payment-section-form': ebPaymentSectionForm(); break;
+      case 'payment-qr': ebShowPaymentQr(id); break;
+      case 'payment-pdf': ebDownloadPaymentPdf(id); break;
       case 'ips-form': ebIpsForm(id); break;
       case 'chat-download': {
         const file = db.messages.find(m => m.id === id)?.file;
@@ -1090,14 +1260,14 @@ function ebClick(button) {
   } catch (error) { say(error.message); }
   return true;
 }
-async function ebSubmit(form) {
+async function ebSubmit(form, submitter) {
   if (!db || !form.id?.startsWith('eb-')) return;
   const values = new FormData(form);
   const f = Object.fromEntries(values);
   const id = form.dataset.id;
   const e = ebState();
   const data = db;
-  const button = form.querySelector('button[type="submit"]');
+  const button = submitter || form.querySelector('button[type="submit"]');
   if (button?.disabled) return;
   if (button) button.disabled = true;
   const check = (valid, message) => { if (!valid) throw Error(message); };
@@ -1126,17 +1296,26 @@ async function ebSubmit(form) {
         app.querySelector('.overview-period summary')?.focus();
         break;
       case 'invoice': {
+        const sendToSef = submitter?.value === 'sef';
         check(ebPartner(f.partner) && Object.hasOwn(ebRule.types,f.kind), 'Izaberi kupca i tip dokumenta.');
-        check(!f.due || f.due >= f.date, 'Rok ne može biti pre datuma dokumenta.');
+        check(ebRule.validDate(f.date) && (!f.due || ebRule.validDate(f.due) && f.due >= f.date), 'Proveri datum dokumenta i rok.');
+        check(!sendToSef || ebUsesSef(f.kind), 'SEF slanje je dostupno za račun ili avansni račun.');
         const quantities = values.getAll('qty'), prices = values.getAll('price');
         const lines = values.getAll('item').map((name,index) => ({ name:name.trim(), qty:Number(quantities[index]), price: f.kind === 'E-otpremnica' ? 0 : Number(prices[index]) }));
         check(lines.every(line => line.name && line.qty > 0 && line.price >= 0), 'Proveri stavke dokumenta.');
         const record = { id:id || uid(), state:'Nacrt', kind:f.kind, partner:f.partner, client:ebPartner(f.partner).name, date:f.date,
           due:f.due, note:f.note.trim(), lines, amount:ebRule.total(lines.map(line => ({amount:ebRule.amount(line.qty * line.price)}))) };
         const existing = data.invoices.findIndex(i => i.id === id && i.state === 'Nacrt');
+        check(!id || existing >= 0, 'Nacrt više nije dostupan za izmenu.');
+        if (sendToSef) {
+          ebIssueInvoice(record, e.company);
+          record.channel = 'SEF · demo';
+          record.exchange = 'Poslat · demo';
+        }
         if (existing >= 0) data.invoices[existing] = record;
-        else if (!id) data.invoices.unshift(record);
-        finish('Nacrt je sačuvan.', () => ebShowInvoice(record.id)); break;
+        else data.invoices.unshift(record);
+        finish(sendToSef ? 'Demo dokument je izdat i slanje u SEF je evidentirano.' : 'Nacrt je sačuvan.', () => ebShowInvoice(record.id));
+        break;
       }
       case 'partner': {
         const accounts = f.accounts.split(/[\n,;]+/).map(line => line.trim()).filter(Boolean).map(ebRule.account);
@@ -1179,7 +1358,14 @@ async function ebSubmit(form) {
           row.category = f.category || (f.invoice ? 'Dobavljači' : '');
           row.invoice = f.invoice;
         } else { row.invoice = f.invoice; row.reviewed = !f.invoice && f.reviewed === 'on'; }
-        finish('Stavka je sačuvana.', () => ebEntryOpen(id)); break;
+        const inStatement = !!form.closest('.eb-statement-workspace');
+        finish('Stavka je sačuvana.', () => {
+          if (inStatement) {
+            ebStatementOpen(row.statement, id);
+            dialog.querySelector('#statement-entry-title')?.focus();
+          } else ebEntryOpen(id);
+        });
+        break;
       }
       case 'cash-expense': {
         const source = e.entries.find(row => row.id === id && row.category === 'Podizanje gotovine');
@@ -1261,12 +1447,33 @@ async function ebSubmit(form) {
       case 'event': ecSaveEvent(f,values,id); break;
       case 'connection': ebSaveConnection(id,f,values); break;
       case 'workspace-access': workspaceGrant(f.email); break;
-      case 'ips': ebIpsShow(f); break;
+      case 'workspace-add': workspaceAdd(f.pib); break;
+      case 'payment-section':
+        if (role !== 'accounting') break;
+        check(ebAvailablePaymentSections().includes(f.title),'Izaberi dostupnu vrstu sekcije.');
+        e.paymentSections.push({ title:f.title, orders:[] });
+        finish('Sekcija je dodata.');
+        break;
+      case 'ips': {
+        if (role !== 'accounting') break;
+        const section = e.paymentSections.find(item => item.title === id);
+        check(section && f.label.trim() && f.label.length <= 70 && ebRule.validDate(f.due),'Proveri sekciju, naziv i rok.');
+        ebRule.transferPayload(f);
+        const order = { id:uid(), label:f.label.trim(), due:f.due, amount:ebRule.amount(f.amount),
+          recipient:f.recipient.trim(), account:ebRule.account(f.account), code:f.code, model:f.model, reference:f.reference.trim() };
+        section.orders.push(order);
+        finish('Demo nalog je sačuvan.', () => ebShowPaymentQr(order.id));
+        break;
+      }
     }
   } catch (error) { say(error.message); }
   finally { if (button) button.disabled = false; }
 }
 function ebChange(target) {
+  if (target.name === 'kind' && target.form?.id === 'eb-invoice') {
+    target.form.querySelector('[data-invoice-sef]').hidden = !ebUsesSef(target.value);
+    return true;
+  }
   const field = target.dataset.ebFilter;
   if (!field) return false;
   if (target.value || !['asOf','from','month'].includes(field)) ebView[field] = target.value;

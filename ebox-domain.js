@@ -92,9 +92,10 @@ const EBoxDomain = (() => {
     if (match.length === 1 && row.amount <= balance(match[0], previous)) row.invoice = match[0].id;
     return row;
   }
+  const entryNeedsReview = row => row.direction === 'in' ? !row.invoice && !row.reviewed : !row.category;
   const statementStatus = (statement, entries) => {
     if (statement.error) return ['Greška pri učitavanju', 'urgent', 0];
-    const pending = entries.filter(row => row.statement === statement.id && (row.direction === 'in' ? !row.invoice && !row.reviewed : !row.category)).length;
+    const pending = entries.filter(row => row.statement === statement.id && entryNeedsReview(row)).length;
     return pending ? ['Za proveru', 'warn', pending] : ['Rasknjižen', 'good', 0];
   };
   function transferPayload(f) {
@@ -118,5 +119,5 @@ const EBoxDomain = (() => {
     return ['K:PR', 'V:01', 'C:1', 'R:' + r, 'N:' + recipient, 'I:RSD' + cents.toFixed(2).replace('.', ','), 'SF:' + f.code,
       purpose && 'S:' + purpose, reference && 'RO:' + model + reference].filter(Boolean).join('|');
   }
-  return { types, amount, total, account, iso, validDate, monthShift, windowStarts, number, isFinal, balance, parseCSV, matchRow, statementStatus, transferPayload };
+  return { types, amount, total, account, iso, validDate, monthShift, windowStarts, number, isFinal, settlements, balance, parseCSV, matchRow, entryNeedsReview, statementStatus, transferPayload };
 })();
